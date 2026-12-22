@@ -1,0 +1,35 @@
+# =========================
+# Node / React / Expo
+# =========================
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.expo/
+**/.expo/
+web-build/
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+
+# =========================
+# .NET / Visual Studio
+# =========================
+bin/
+**/bin/
+obj/
+**/obj/
+.vs/
+**/.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# =========================
+# OS / IDE / Local tools
+# =========================
+.DS_Store
+Thumbs.db
+.agents/

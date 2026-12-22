@@ -1,0 +1,12 @@
+(adb devices | Select-String "\tdevice$") | ForEach-Object { $id = ($_ -split "\s+")[0]; adb -s $id reverse tcp:5122 tcp:5122; Write-Host "OK: $id -> localhost:5122" }
+
+
+5 may
+
+(adb devices | Select-String "\tdevice$") | ForEach-Object {
+  $id = ($_ -split "\s+")[0]
+  adb -s $id reverse tcp:5122 tcp:5122
+  adb -s $id reverse tcp:8081 tcp:8081
+  adb -s $id reverse tcp:8082 tcp:8082
+  Write-Host "OK: $id"
+}

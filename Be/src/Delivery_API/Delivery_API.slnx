@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Delivery_API/Delivery_API.csproj" />
+  <Project Path="Delivery_Application/Delivery_Application.csproj" />
+  <Project Path="Delivery_Domain/Delivery_Domain.csproj" />
+  <Project Path="Delivery_Infrastructure/Delivery_Infrastructure.csproj" />
+</Solution>
