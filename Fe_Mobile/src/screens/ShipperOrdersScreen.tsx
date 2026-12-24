@@ -259,6 +259,7 @@ export const ShipperOrdersScreen: React.FC<any> = ({ navigation, route }) => {
         deliveryLat: order.deliveryLat,
         deliveryLng: order.deliveryLng,
         deliveryAddress: order.deliveryAddress,
+        hasPickedUp: ['PickingUp', 'InTransit'].includes(order.status),
       },
     });
   };

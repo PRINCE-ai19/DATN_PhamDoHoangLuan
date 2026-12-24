@@ -3,4 +3,11 @@
 Công viên Hoàng Văn Thụ, Phường 2, Tân Bình, TP.HCM
 120 Cách Mạng Tháng 8, Phường 7, Quận 3, TP.HCM
 45 Lê Lợi, Phường Bến Nghé, Quận 1, TP.HCM
-180 Phan Xích Long, Phường 2, Phú Nhuận, TP.HCM
+180 Phan Xích Long, Cầu Kiệu, Hồ Chí Minh 700000, Vietnam
+
+
+236A/6 Lê Văn Sỹ (Tân Bình)	236A/6 Lê Văn Sỹ, Phường Tân Sơn Hòa, Tân Bình, TP.HCM		Nguyễn Phước Thịnh (PhuocThinh — ID 3)
+324 Lê Văn Sỹ (Tân Bình)	324–328 Lê Văn Sỹ, Phường Tân Sơn Hòa, Tân Bình, TP.HCM	        Huỳnh Ngọc Phúc (NgocPhuc — ID 1)
+128 Trần Quang Diệu (Q.3)	128 Trần Quang Diệu, Phường Nhiêu Lộc, Quận 3, TP.HCM	        NguyenNgocAnhKhoi (KhoiNguyen — ID 4)
+Chợ Bến Thành (Q.1)	        Công trường Quách Thị Trang, Phường Bến Thành, Quận 1, TP.HCM	Ngô Thành Hữu (HuuNgo — ID 2)
+

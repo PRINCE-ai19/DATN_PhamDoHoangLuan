@@ -13,6 +13,8 @@ export interface NavDestination {
   deliveryLat: number;
   deliveryLng: number;
   deliveryAddress: string;
+  hasPickedUp?: boolean;
+  syncKey?: number;
 }
 
 export interface OsrmNavigationMapProps {
@@ -198,10 +200,30 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
       fitAll(null);
 
       // Gọi OSRM API miễn phí vẽ đường bám sát đường phố thật!
+      // - Nếu đơn đã lấy hàng (hasPickedUp): chỉ đường thẳng từ vị trí xe -> điểm giao hàng (không vòng lại điểm lấy hàng)
+      // - Nếu xe đã đứng ngay sát điểm lấy hàng (< ~35m): vẽ thẳng từ điểm lấy hàng -> điểm giao hàng để tránh vòng U-turn trên đường lớn
+      var nearPickup =
+        Math.abs(sLat - dest.pickupLat) < 0.00035 &&
+        Math.abs(sLng - dest.pickupLng) < 0.00035;
+
+      var waypointsStr = '';
+      var fallbackCoords = [];
+      if (dest.hasPickedUp) {
+        waypointsStr = sLng + ',' + sLat + ';' + dest.deliveryLng + ',' + dest.deliveryLat;
+        fallbackCoords = [[sLat, sLng], [dest.deliveryLat, dest.deliveryLng]];
+      } else if (nearPickup) {
+        waypointsStr = dest.pickupLng + ',' + dest.pickupLat + ';' + dest.deliveryLng + ',' + dest.deliveryLat;
+        fallbackCoords = [[dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
+      } else {
+        waypointsStr =
+          sLng + ',' + sLat + ';' +
+          dest.pickupLng + ',' + dest.pickupLat + ';' +
+          dest.deliveryLng + ',' + dest.deliveryLat;
+        fallbackCoords = [[sLat, sLng], [dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
+      }
+
       var url = 'https://router.project-osrm.org/route/v1/driving/'
-        + sLng + ',' + sLat + ';'
-        + dest.pickupLng + ',' + dest.pickupLat + ';'
-        + dest.deliveryLng + ',' + dest.deliveryLat
+        + waypointsStr
         + '?overview=full&geometries=geojson';
 
       fetch(url)
@@ -214,7 +236,7 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
               fitAll(line.getBounds());
             }
           } else {
-            routeCoordinates = [[sLat, sLng], [dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
+            routeCoordinates = fallbackCoords;
             var fallback = L.polyline(routeCoordinates, {
               color: '#0284C7', weight: 4, dashArray: '8, 6'
             }).addTo(routeLayer);
@@ -224,7 +246,7 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
           }
         })
         .catch(function() {
-          routeCoordinates = [[sLat, sLng], [dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
+          routeCoordinates = fallbackCoords;
           var fallback = L.polyline(routeCoordinates, {
             color: '#0284C7', weight: 4, dashArray: '8, 6'
           }).addTo(routeLayer);

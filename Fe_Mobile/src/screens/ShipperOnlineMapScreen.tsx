@@ -37,7 +37,7 @@ import { OrderResponseDto } from '../types';
 
 // Tọa độ dự phòng (chỉ dùng khi Database chưa có currentLatitude/currentLongitude)
 export const SHIPPER_BASE_LOCATIONS: Record<number, { lat: number; lng: number; district: string }> = {
-  1: { lat: 10.79550, lng: 106.66700, district: '236 Lê Văn Sỹ, Tân Bình' },
+  1: { lat: 10.7972905, lng: 106.6642293, district: '324-328 Lê Văn Sỹ, Phường Tân Sơn Hòa, Tân Bình' },
   2: { lat: 10.79560, lng: 106.66710, district: 'Gần 236 Lê Văn Sỹ, Tân Bình' },
   3: { lat: 10.79540, lng: 106.66690, district: 'Gần 236 Lê Văn Sỹ, Tân Bình' },
   4: { lat: 10.79565, lng: 106.66685, district: 'Gần 236 Lê Văn Sỹ, Tân Bình' },
@@ -69,7 +69,7 @@ const resolveInitialLocation = (
 };
 
 export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => {
-  const { shipper, user, refreshShipperProfile } = useAuth();
+  const { shipper, user, refreshShipperProfile, setShipper } = useAuth();
   const [isOnline, setIsOnline] = useState<boolean>(shipper?.isOnline ?? true);
 
   const baseLoc = resolveInitialLocation(shipper);
@@ -101,7 +101,18 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
     }
   }, [route?.params?.destination]);
 
-  // Đồng bộ tọa độ ban đầu từ Database của tài xế khi đăng nhập / đổi tài khoản
+  // Tự động làm mới tọa độ Shipper từ Database khi mở hoặc quay lại màn hình bản đồ
+  useEffect(() => {
+    refreshShipperProfile();
+    const unsubscribe = navigation?.addListener?.('focus', () => {
+      refreshShipperProfile();
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [navigation, shipper?.id]);
+
+  // Đồng bộ tọa độ ban đầu từ Database của tài xế khi đăng nhập / đổi tài khoản / cập nhật DB
   useEffect(() => {
     if (shipper) {
       const myLoc = resolveInitialLocation(shipper);
@@ -109,7 +120,7 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
       setCoords({ lat: myLoc.lat, lng: myLoc.lng });
       setGpsStatus(`📍 ${myLoc.district}: ${myLoc.lat.toFixed(5)}, ${myLoc.lng.toFixed(5)}`);
     }
-  }, [shipper?.id]);
+  }, [shipper?.id, shipper?.currentLatitude, shipper?.currentLongitude]);
 
   // Theo dõi GPS / Mock Location (Mock App hoặc Android Emulator Extended Controls)
   useEffect(() => {
@@ -179,6 +190,32 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
     };
   }, [isOnline, shipper?.id]);
 
+  // Bấm vào thanh tọa độ trên đầu bản đồ để đồng bộ lại ngay vị trí mới nhất từ Database (tiện khi reset SQL demo)
+  const handleSyncLocationFromDb = async () => {
+    if (!shipper) return;
+    try {
+      const fresh = await shipperService.getShipperById(shipper.id);
+      setShipper(fresh);
+      const myLoc = resolveInitialLocation(fresh);
+      prevCoordRef.current = null;
+      setCoords({ lat: myLoc.lat, lng: myLoc.lng });
+      setGpsStatus(`📍 ${myLoc.district}: ${myLoc.lat.toFixed(5)}, ${myLoc.lng.toFixed(5)}`);
+      setActiveDest((prev) => (prev ? { ...prev, syncKey: Date.now() } : prev));
+      await signalrService
+        .sendGpsLocation({
+          shipperId: fresh.id,
+          latitude: myLoc.lat,
+          longitude: myLoc.lng,
+          speed: 0,
+          heading: 0,
+          timestamp: new Date().toISOString(),
+        })
+        .catch(() => {});
+    } catch {
+      Alert.alert('Lỗi', 'Không thể đồng bộ vị trí từ Database.');
+    }
+  };
+
   const handleToggleOnline = async (val: boolean) => {
     setIsOnline(val);
     if (!shipper) return;
@@ -222,6 +259,7 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
         currentLng: coords.lng,
       });
       setDetailOrder(updated);
+      setActiveDest((prev) => (prev ? { ...prev, hasPickedUp: true, syncKey: Date.now() } : prev));
       Alert.alert('Đã lấy hàng', `Đơn #${detailOrder.orderCode} đã chuyển sang trạng thái Đã lấy hàng!`);
     } catch (err: any) {
       Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể cập nhật trạng thái Đã lấy hàng.');
@@ -332,12 +370,16 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
           isSimulating={false}
         />
 
-        {/* Thanh trạng thái GPS / Mock Location */}
-        <View style={styles.gpsPill}>
+        {/* Thanh trạng thái GPS / Mock Location (chạm để đồng bộ lại tọa độ từ DB sau khi chạy SQL) */}
+        <TouchableOpacity
+          style={styles.gpsPill}
+          activeOpacity={0.8}
+          onPress={handleSyncLocationFromDb}
+        >
           <Text style={styles.gpsPillText} numberOfLines={1}>
             {gpsStatus}
           </Text>
-        </View>
+        </TouchableOpacity>
 
         {/* Thẻ tuyến đường gọn gàng - bấm vào mở Bottom Sheet chi tiết đơn ngay trên bản đồ */}
         {activeDest && (
