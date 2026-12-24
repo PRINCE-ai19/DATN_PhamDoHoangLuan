@@ -11,3 +11,18 @@ Công viên Hoàng Văn Thụ, Phường 2, Tân Bình, TP.HCM
 128 Trần Quang Diệu (Q.3)	128 Trần Quang Diệu, Phường Nhiêu Lộc, Quận 3, TP.HCM	        NguyenNgocAnhKhoi (KhoiNguyen — ID 4)
 Chợ Bến Thành (Q.1)	        Công trường Quách Thị Trang, Phường Bến Thành, Quận 1, TP.HCM	Ngô Thành Hữu (HuuNgo — ID 2)
 
+
+USE Delivery_Dev;
+GO
+
+-- 1. Reset vị trí hiện tại của tài xế NgocPhuc (ShipperId = 1, UserId = 7) về 324-328 Lê Văn Sỹ
+UPDATE dbo.ShipperProfiles
+SET CurrentLatitude = 10.7972905,
+    CurrentLongitude = 106.6642293,
+    LastLocationUpdate = GETUTCDATE()
+WHERE Id = 1; -- Hoặc: WHERE UserId = (SELECT Id FROM dbo.Users WHERE Username = N'NgocPhuc')
+
+-- 2. Ghi thêm 1 dòng mới nhất vào lịch sử GPS để Web Admin đồng bộ theo
+INSERT INTO dbo.GpsHistory (ShipperId, Latitude, Longitude, Speed, Heading, RecordedAt)
+VALUES (1, 10.7972905, 106.6642293, 0, 0, GETUTCDATE());
+GO
