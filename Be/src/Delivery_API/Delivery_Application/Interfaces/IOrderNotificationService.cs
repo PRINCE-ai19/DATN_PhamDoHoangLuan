@@ -4,7 +4,7 @@ namespace Delivery_Application.Interfaces
 {
     public interface IOrderNotificationService
     {
-        Task NotifyOrderOfferedAsync(int shipperId, OrderOfferNotificationDto offer, string adminMessage);
+        Task NotifyOrderOfferedAsync(int shipperId, OrderOfferNotificationDto offer, string adminMessage, int? revokedPreviousShipperId = null);
         Task NotifyOrderAcceptedAsync(int orderId, int customerId, string message);
         Task NotifyOrderRejectedAsync(int orderId, int customerId, string message);
         Task NotifyOrderCancelledByCustomerAsync(int orderId, int? shipperId, int customerId, string message);

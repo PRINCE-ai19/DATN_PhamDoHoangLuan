@@ -41,6 +41,7 @@ export interface ChatMessageDto {
 
 class SignalRService {
   private connection: signalR.HubConnection | null = null;
+  private connectingPromise: Promise<boolean> | null = null;
   private currentShipperId: number | null = null;
 
   private offerListeners: Array<(offer: OrderOfferNotificationDto) => void> = [];
@@ -62,6 +63,26 @@ class SignalRService {
       this.connection.state === signalR.HubConnectionState.Connected
     ) {
       return true;
+    }
+
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
+
+    this.connectingPromise = this.initConnection();
+    try {
+      return await this.connectingPromise;
+    } finally {
+      this.connectingPromise = null;
+    }
+  }
+
+  private async initConnection(): Promise<boolean> {
+    if (this.connection) {
+      try {
+        await this.connection.stop();
+      } catch {}
+      this.connection = null;
     }
 
     this.connection = new signalR.HubConnectionBuilder()
@@ -145,10 +166,14 @@ class SignalRService {
   }
 
   public async joinShipperGroup(shipperId: number): Promise<void> {
+    const previousId = this.currentShipperId;
     this.currentShipperId = shipperId;
     const ok = await this.connect();
     if (ok && this.connection) {
       try {
+        if (previousId && previousId !== shipperId) {
+          await this.connection.invoke('LeaveShipperGroup', previousId);
+        }
         await this.connection.invoke('JoinShipperGroup', shipperId);
         console.log(`✅ [SignalR Shipper] Đã tham gia nhóm Shipper_${shipperId}`);
       } catch (err) {

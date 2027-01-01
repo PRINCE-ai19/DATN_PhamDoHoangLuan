@@ -9,6 +9,7 @@ import {
 
 class CustomerSignalRService {
   private connection: signalR.HubConnection | null = null;
+    private connectingPromise: Promise<boolean> | null = null;
   private statusListeners: Array<(orderId: number, status: string, msg: string) => void> = [];
   private gpsListeners: Array<(loc: GpsLocation) => void> = [];
   private chatListeners: Array<(msg: ChatMessage) => void> = [];
@@ -21,6 +22,26 @@ class CustomerSignalRService {
       this.connection.state === signalR.HubConnectionState.Connected
     ) {
       return true;
+    }
+
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
+
+    this.connectingPromise = this.initConnection();
+    try {
+      return await this.connectingPromise;
+    } finally {
+      this.connectingPromise = null;
+    }
+  }
+
+  private async initConnection(): Promise<boolean> {
+    if (this.connection) {
+      try {
+        await this.connection.stop();
+      } catch {}
+      this.connection = null;
     }
 
     this.connection = new signalR.HubConnectionBuilder()

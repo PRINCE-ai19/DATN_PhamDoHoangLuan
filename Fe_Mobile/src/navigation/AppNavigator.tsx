@@ -159,6 +159,10 @@ export const AppNavigator: React.FC = () => {
     });
 
     const unsubStatusChanged = signalrService.onOrderStatusChanged((orderId, newStatus, message) => {
+      if (newStatus === 'OfferRevoked') {
+        setIncomingOffer((prev) => (prev && prev.orderId === orderId ? null : prev));
+        return;
+      }
       if (newStatus === 'Returned' || newStatus === 'Cancelled') {
         setIncomingOffer((prev) => (prev && prev.orderId === orderId ? null : prev));
         Alert.alert('Đơn hàng đã trả hàng', message || 'Khách hàng đã hủy đơn — trạng thái chuyển sang Đã trả hàng.');
@@ -238,6 +242,9 @@ export const AppNavigator: React.FC = () => {
             estimatedDistanceKm: offered.estimatedDistanceKm,
             createdAt: offered.createdAt,
           });
+        } else if (!offered && incomingOffer) {
+          // Nếu đơn hàng không còn Offered cho tài xế này nữa (đã gán sang tài xế khác hoặc khách hủy) -> đóng ngay Popup
+          setIncomingOffer(null);
         }
         await syncPendingOrderShares();
       } catch {}
@@ -267,8 +274,12 @@ export const AppNavigator: React.FC = () => {
           params: { openOrderId: offer.orderId, refreshTs: Date.now() },
         });
       }
-    } catch {
-      Alert.alert('Lỗi', 'Không thể nhận đơn hàng này lúc này.');
+    } catch (err: any) {
+      setIncomingOffer(null);
+      Alert.alert(
+        'Thông báo',
+        err?.response?.data?.message || 'Đơn hàng này đã được chuyển sang tài xế khác hoặc không còn khả dụng.'
+      );
     }
   };
 

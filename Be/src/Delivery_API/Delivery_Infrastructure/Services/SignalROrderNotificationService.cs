@@ -18,8 +18,13 @@ namespace Delivery_Infrastructure.Services
             _customerNotificationService = customerNotificationService;
         }
 
-        public async Task NotifyOrderOfferedAsync(int shipperId, OrderOfferNotificationDto offer, string adminMessage)
+        public async Task NotifyOrderOfferedAsync(int shipperId, OrderOfferNotificationDto offer, string adminMessage, int? revokedPreviousShipperId = null)
         {
+            if (revokedPreviousShipperId.HasValue && revokedPreviousShipperId.Value > 0 && revokedPreviousShipperId.Value != shipperId)
+            {
+                await _hubContext.Clients.Group($"Shipper_{revokedPreviousShipperId.Value}")
+                    .ReceiveOrderStatusChanged(offer.OrderId, "OfferRevoked", "Đơn hàng đã được điều phối sang tài xế khác.");
+            }
             await _hubContext.Clients.Group($"Shipper_{shipperId}").ReceiveNewOrderOffer(offer);
             await _hubContext.Clients.Group(TrackingHub.ADMIN_GROUP)
                 .ReceiveOrderStatusChanged(offer.OrderId, "Offered", adminMessage);
@@ -37,8 +42,9 @@ namespace Delivery_Infrastructure.Services
 
         public async Task NotifyOrderRejectedAsync(int orderId, int customerId, string message)
         {
+            // Chỉ gửi 1 kênh duy nhất về Customer_{customerId} để tránh App Khách hàng nhận 2 sự kiện Rejected trùng lặp
             await _hubContext.Clients.Group($"Customer_{customerId}").ReceiveOrderStatusChanged(orderId, "Rejected", message);
-            await _hubContext.Clients.Group($"Order_{orderId}").ReceiveOrderStatusChanged(orderId, "Rejected", message);
+            await _hubContext.Clients.Group(TrackingHub.ADMIN_GROUP).ReceiveOrderStatusChanged(orderId, "Pending", message);
 
             await _customerNotificationService.CreateAndPushAsync(
                 customerId, orderId, "Tài xế đã từ chối đơn", message, "OrderStatus", "Rejected");

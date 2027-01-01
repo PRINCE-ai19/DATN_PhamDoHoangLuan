@@ -40,9 +40,16 @@ namespace Delivery_Application.Services
             if (order == null)
                 throw new KeyNotFoundException("Không tìm thấy đơn hàng.");
 
+            if (IsActiveOrderStatus(order.Status) || order.Status == "Delivered")
+                throw new InvalidOperationException("Đơn hàng này đã có tài xế tiếp nhận xử lý.");
+
             var shipper = await _shipperRepository.GetByIdAsync(request.ShipperId);
             if (shipper == null)
                 throw new KeyNotFoundException("Không tìm thấy tài xế được chọn.");
+
+            int? previousOfferedShipperId = (order.Status == "Offered" && order.ShipperId.HasValue && order.ShipperId.Value != shipper.Id)
+                ? order.ShipperId.Value
+                : null;
 
             order.ShipperId = shipper.Id;
             order.Status = "Offered";
@@ -71,7 +78,7 @@ namespace Delivery_Application.Services
             };
 
             string adminMsg = $"Đơn {order.OrderCode} đang chờ tài xế {shipper.User.FullName} xác nhận.";
-            await _notificationService.NotifyOrderOfferedAsync(shipper.Id, offer, adminMsg);
+            await _notificationService.NotifyOrderOfferedAsync(shipper.Id, offer, adminMsg, previousOfferedShipperId);
 
             try
             {
@@ -121,6 +128,12 @@ namespace Delivery_Application.Services
 
             var previousShipperId = order.ShipperId;
             var previousStatus = order.Status;
+
+            if (IsActiveOrderStatus(previousStatus) && previousShipperId.HasValue && previousShipperId.Value != shipper.Id)
+                throw new InvalidOperationException("Đơn hàng này đã được tài xế khác tiếp nhận trước đó.");
+
+            if (previousStatus == "Offered" && previousShipperId.HasValue && previousShipperId.Value != shipper.Id)
+                throw new InvalidOperationException("Đơn hàng này đã được chuyển sang tài xế khác.");
 
             if (previousShipperId.HasValue && previousShipperId.Value != shipper.Id && IsActiveOrderStatus(previousStatus))
             {
@@ -179,6 +192,10 @@ namespace Delivery_Application.Services
 
             var shipperId = request.ShipperId > 0 ? request.ShipperId : (order.ShipperId ?? 0);
             var shipper = shipperId > 0 ? await _shipperRepository.GetByIdAsync(shipperId) : null;
+
+            // Nếu đơn hàng đã chuyển sang tài xế khác rồi thì bỏ qua lệnh từ chối trễ của tài xế cũ
+            if (order.ShipperId.HasValue && shipperId > 0 && order.ShipperId.Value != shipperId)
+                return;
 
             order.ShipperId = null;
             order.Status = "Pending";

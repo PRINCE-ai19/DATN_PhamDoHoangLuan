@@ -44,6 +44,11 @@ public class TrackingHub : Hub<ITrackingHubClient>
         _logger.LogInformation("Shipper {ShipperId} đã tham gia nhóm nhận đơn Real-time.", shipperId);
     }
 
+    public async Task LeaveShipperGroup(int shipperId)
+    {
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"Shipper_{shipperId}");
+    }
+
     //  App Khách hàng tham gia nhóm riêng để nhận thông báo Chấp nhận đơn / Hoàn thành đơn
     public async Task JoinCustomerGroup(int customerId)
     {

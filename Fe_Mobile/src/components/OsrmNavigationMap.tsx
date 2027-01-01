@@ -27,8 +27,43 @@ export interface OsrmNavigationMapProps {
   onSimulationEnd?: () => void;
 }
 
+const OSRM_ENDPOINTS = [
+  'https://routing.openstreetmap.de/routed-car/route/v1/driving',
+  'https://router.project-osrm.org/route/v1/driving',
+  'https://routing.openstreetmap.de/routed-bike/route/v1/driving',
+];
+
+async function fetchStreetRouteCoordinates(
+  waypointsStr: string
+): Promise<Array<[number, number]> | null> {
+  for (const baseUrl of OSRM_ENDPOINTS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const url = `${baseUrl}/${waypointsStr}?overview=full&geometries=geojson`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'DeliveryShipperApp/1.0',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const coords = data?.routes?.[0]?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length > 1) {
+        return coords.map((c: [number, number]) => [c[1], c[0]]);
+      }
+    } catch {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 /**
- * Bản đồ OpenStreetMap (Leaflet) tích hợp OSRM Routing API (miễn phí 100%)
+ * Bản đồ OpenStreetMap (Leaflet) tích hợp OSRM Routing API (miễn phí 100%, đa máy chủ dự phòng)
  * - Vẽ tuyến đường chỉ đường thực tế bám sát đường phố: Shipper -> Điểm lấy hàng -> Điểm giao hàng
  */
 export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
@@ -41,7 +76,9 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
   onSimulationEnd,
 }) => {
   const webViewRef = useRef<any>(null);
-  const [ready, setReady] = useState(false);
+  const [mapReadyTick, setMapReadyTick] = useState(0);
+  const initLatRef = useRef(shipperLat);
+  const initLngRef = useRef(shipperLng);
 
   const html = useMemo(
     () => `
@@ -60,7 +97,8 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
 <body>
   <div id="map"></div>
   <script>
-    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView([10.7905, 106.6820], 15);
+    var initPos = [${initLatRef.current}, ${initLngRef.current}];
+    var map = L.map('map', { zoomControl: false, attributionControl: false }).setView(initPos, 15);
     L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
       maxZoom: 20,
       subdomains: ['mt0', 'mt1', 'mt2', 'mt3']
@@ -74,7 +112,7 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
     var hasActiveRoute = false;
 
     // Vòng tròn vàng nhạt xung quanh Shipper giống giao diện mẫu
-    var haloCircle = L.circle([10.7905, 106.6820], {
+    var haloCircle = L.circle(initPos, {
       radius: 260,
       color: '#F59E0B',
       weight: 1,
@@ -89,7 +127,7 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
       iconAnchor: [0, 0]
     });
 
-    var shipperMarker = L.marker([10.7905, 106.6820], {
+    var shipperMarker = L.marker(initPos, {
       icon: shipperIcon,
       zIndexOffset: 1000
     }).addTo(map);
@@ -154,11 +192,21 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
       }
     };
 
-    window.drawOsrmRoute = function(sLat, sLng, dest) {
+    var currentFitBoundsFn = null;
+    var routePolylineLayer = null;
+
+    window.setupRoutePins = function(sLat, sLng, dest) {
+      shipperMarker.setLatLng([sLat, sLng]);
+      haloCircle.setLatLng([sLat, sLng]);
       routeLayer.clearLayers();
+      routePolylineLayer = null;
       routeCoordinates = [];
+      currentFitBoundsFn = null;
       hasActiveRoute = !!dest;
-      if (!dest) return;
+      if (!dest) {
+        map.panTo([sLat, sLng], { animate: true, duration: 0.4 });
+        return;
+      }
 
       var pickupIcon = L.divIcon({
         className: 'pickup-pin',
@@ -182,7 +230,7 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
         .bindPopup('<b>Giao hàng</b><br/>' + dest.deliveryAddress)
         .addTo(routeLayer);
 
-      var fitAll = function(extraBounds) {
+      currentFitBoundsFn = function(extraBounds) {
         var bounds = L.latLngBounds([
           [sLat, sLng],
           [dest.pickupLat, dest.pickupLng],
@@ -196,65 +244,27 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
         });
       };
 
-      // Fit ngay lập tức để luôn thấy rõ cả 2 đầu Lấy hàng & Giao hàng
-      fitAll(null);
-
-      // Gọi OSRM API miễn phí vẽ đường bám sát đường phố thật!
-      // - Nếu đơn đã lấy hàng (hasPickedUp): chỉ đường thẳng từ vị trí xe -> điểm giao hàng (không vòng lại điểm lấy hàng)
-      // - Nếu xe đã đứng ngay sát điểm lấy hàng (< ~35m): vẽ thẳng từ điểm lấy hàng -> điểm giao hàng để tránh vòng U-turn trên đường lớn
-      var nearPickup =
-        Math.abs(sLat - dest.pickupLat) < 0.00035 &&
-        Math.abs(sLng - dest.pickupLng) < 0.00035;
-
-      var waypointsStr = '';
-      var fallbackCoords = [];
-      if (dest.hasPickedUp) {
-        waypointsStr = sLng + ',' + sLat + ';' + dest.deliveryLng + ',' + dest.deliveryLat;
-        fallbackCoords = [[sLat, sLng], [dest.deliveryLat, dest.deliveryLng]];
-      } else if (nearPickup) {
-        waypointsStr = dest.pickupLng + ',' + dest.pickupLat + ';' + dest.deliveryLng + ',' + dest.deliveryLat;
-        fallbackCoords = [[dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
-      } else {
-        waypointsStr =
-          sLng + ',' + sLat + ';' +
-          dest.pickupLng + ',' + dest.pickupLat + ';' +
-          dest.deliveryLng + ',' + dest.deliveryLat;
-        fallbackCoords = [[sLat, sLng], [dest.pickupLat, dest.pickupLng], [dest.deliveryLat, dest.deliveryLng]];
-      }
-
-      var url = 'https://router.project-osrm.org/route/v1/driving/'
-        + waypointsStr
-        + '?overview=full&geometries=geojson';
-
-      fetch(url)
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          if (data && data.routes && data.routes.length > 0) {
-            routeCoordinates = data.routes[0].geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
-            var line = L.polyline(routeCoordinates, { color: '#0284C7', weight: 6, opacity: 0.9 }).addTo(routeLayer);
-            if (!isNavMode) {
-              fitAll(line.getBounds());
-            }
-          } else {
-            routeCoordinates = fallbackCoords;
-            var fallback = L.polyline(routeCoordinates, {
-              color: '#0284C7', weight: 4, dashArray: '8, 6'
-            }).addTo(routeLayer);
-            if (!isNavMode) {
-              fitAll(fallback.getBounds());
-            }
-          }
-        })
-        .catch(function() {
-          routeCoordinates = fallbackCoords;
-          var fallback = L.polyline(routeCoordinates, {
-            color: '#0284C7', weight: 4, dashArray: '8, 6'
-          }).addTo(routeLayer);
-          if (!isNavMode) {
-            fitAll(fallback.getBounds());
-          }
-        });
+      currentFitBoundsFn(null);
     };
+
+    window.renderRouteLine = function(coords, isFallback) {
+      if (!hasActiveRoute || !coords || !coords.length) return;
+      if (routePolylineLayer) {
+        routeLayer.removeLayer(routePolylineLayer);
+      }
+      routeCoordinates = coords;
+      var style = isFallback
+        ? { color: '#0284C7', weight: 4, dashArray: '8, 6' }
+        : { color: '#0284C7', weight: 6, opacity: 0.9 };
+      routePolylineLayer = L.polyline(routeCoordinates, style).addTo(routeLayer);
+      if (!isNavMode && currentFitBoundsFn) {
+        currentFitBoundsFn(routePolylineLayer.getBounds());
+      }
+    };
+
+    if (window.ReactNativeWebView) {
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MAP_READY' }));
+    }
   </script>
 </body>
 </html>
@@ -263,40 +273,87 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
   );
 
   useEffect(() => {
-    if (!ready || !webViewRef.current) return;
+    if (!mapReadyTick || !webViewRef.current) return;
     webViewRef.current.injectJavaScript(
       `window.updateShipperLocation && window.updateShipperLocation(${shipperLat}, ${shipperLng}); true;`
     );
-  }, [shipperLat, shipperLng, ready]);
+  }, [shipperLat, shipperLng, mapReadyTick]);
 
   useEffect(() => {
-    if (!ready || !webViewRef.current) return;
+    if (!mapReadyTick || !webViewRef.current) return;
+    let cancelled = false;
+
     const destJson = destination ? JSON.stringify(destination) : 'null';
     webViewRef.current.injectJavaScript(
-      `window.drawOsrmRoute && window.drawOsrmRoute(${shipperLat}, ${shipperLng}, ${destJson}); true;`
+      `window.setupRoutePins && window.setupRoutePins(${shipperLat}, ${shipperLng}, ${destJson}); true;`
     );
-  }, [destination, ready]);
+
+    if (!destination) return;
+
+    const nearPickup =
+      Math.abs(shipperLat - destination.pickupLat) < 0.00035 &&
+      Math.abs(shipperLng - destination.pickupLng) < 0.00035;
+
+    let waypointsStr = '';
+    let fallbackCoords: Array<[number, number]> = [];
+
+    if (destination.hasPickedUp) {
+      waypointsStr = `${shipperLng},${shipperLat};${destination.deliveryLng},${destination.deliveryLat}`;
+      fallbackCoords = [
+        [shipperLat, shipperLng],
+        [destination.deliveryLat, destination.deliveryLng],
+      ];
+    } else if (nearPickup) {
+      waypointsStr = `${destination.pickupLng},${destination.pickupLat};${destination.deliveryLng},${destination.deliveryLat}`;
+      fallbackCoords = [
+        [destination.pickupLat, destination.pickupLng],
+        [destination.deliveryLat, destination.deliveryLng],
+      ];
+    } else {
+      waypointsStr = `${shipperLng},${shipperLat};${destination.pickupLng},${destination.pickupLat};${destination.deliveryLng},${destination.deliveryLat}`;
+      fallbackCoords = [
+        [shipperLat, shipperLng],
+        [destination.pickupLat, destination.pickupLng],
+        [destination.deliveryLat, destination.deliveryLng],
+      ];
+    }
+
+    fetchStreetRouteCoordinates(waypointsStr).then((streetCoords) => {
+      if (cancelled || !webViewRef.current) return;
+      const coordsToDraw = streetCoords ?? fallbackCoords;
+      const isFallback = !streetCoords;
+      webViewRef.current.injectJavaScript(
+        `window.renderRouteLine && window.renderRouteLine(${JSON.stringify(coordsToDraw)}, ${isFallback}); true;`
+      );
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [destination, mapReadyTick]);
 
   useEffect(() => {
-    if (!ready || !webViewRef.current) return;
+    if (!mapReadyTick || !webViewRef.current) return;
     webViewRef.current.injectJavaScript(
       `window.setNavigationMode && window.setNavigationMode(${isNavigating ? 'true' : 'false'}); true;`
     );
-  }, [isNavigating, ready]);
+  }, [isNavigating, mapReadyTick]);
 
   useEffect(() => {
-    if (!ready || !webViewRef.current) return;
+    if (!mapReadyTick || !webViewRef.current) return;
     if (isSimulating) {
       webViewRef.current.injectJavaScript(`window.startSimulation && window.startSimulation(); true;`);
     } else {
       webViewRef.current.injectJavaScript(`window.stopSimulation && window.stopSimulation(); true;`);
     }
-  }, [isSimulating, ready]);
+  }, [isSimulating, mapReadyTick]);
 
   const handleMessage = (event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'GPS_UPDATE') {
+      if (data.type === 'MAP_READY') {
+        setMapReadyTick((t) => t + 1);
+      } else if (data.type === 'GPS_UPDATE') {
         onSimulationStep?.(data.lat, data.lng, data.speed || 30);
       } else if (data.type === 'SIM_END') {
         onSimulationEnd?.();
@@ -309,14 +366,15 @@ export const OsrmNavigationMap: React.FC<OsrmNavigationMapProps> = ({
       <MapWebView
         ref={webViewRef}
         originWhitelist={['*']}
-        source={{ html }}
+        source={{ html, baseUrl: 'https://localhost' }}
+        mixedContentMode="always"
         javaScriptEnabled
         domStorageEnabled
-        onLoadEnd={() => setReady(true)}
+        onLoadEnd={() => setMapReadyTick((t) => (t === 0 ? 1 : t))}
         onMessage={handleMessage}
         style={{ flex: 1 }}
       />
-      {!ready && (
+      {mapReadyTick === 0 && (
         <View style={styles.loading}>
           <ActivityIndicator size="large" color="#0D9488" />
           <Text style={{ marginTop: 6, color: '#475569', fontSize: 12 }}>

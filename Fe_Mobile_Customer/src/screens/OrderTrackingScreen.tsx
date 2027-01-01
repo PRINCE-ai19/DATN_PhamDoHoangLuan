@@ -49,6 +49,9 @@ export const OrderTrackingScreen: React.FC<any> = ({ route, navigation }) => {
 
   // Danh sách ID tài xế đã từ chối đơn hàng này (không chia sẻ lại cho họ)
   const rejectedShippersRef = useRef<number[]>(rejectedShipperIds);
+  // Khóa chống gọi trùng dispatchNextRandomShipper khi SignalR bắn nhiều gói Rejected cùng lúc
+  const isDispatchingRef = useRef<boolean>(false);
+  const lastHandledRejectedShipperRef = useRef<number | null>(null);
 
   // Đồng bộ lại thông tin đơn hàng & tài xế phụ trách mới nhất (đặc biệt khi Shipper chuyển giao đơn cho bạn bè)
   const syncLatestOrderAndShipper = async (orderId: number) => {
@@ -97,6 +100,8 @@ export const OrderTrackingScreen: React.FC<any> = ({ route, navigation }) => {
 
   // Hàm tự động tìm và gán ngẫu nhiên tài xế tiếp theo
   const dispatchNextRandomShipper = async () => {
+    if (isDispatchingRef.current) return;
+    isDispatchingRef.current = true;
     setBannerText('⏳ Tài xế đã từ chối. Đang tìm tài xế ngẫu nhiên khác...');
     try {
       const result = await customerApi.suggestShippers(currentOrder.id);
@@ -156,6 +161,8 @@ export const OrderTrackingScreen: React.FC<any> = ({ route, navigation }) => {
           },
         ]
       );
+    } finally {
+      isDispatchingRef.current = false;
     }
   };
 
@@ -199,8 +206,15 @@ export const OrderTrackingScreen: React.FC<any> = ({ route, navigation }) => {
       if (newStatus === 'Rejected') {
         // Ghi nhận tài xế vừa từ chối vào danh sách loại trừ (không gửi lại)
         const rejectedId = currentShipper?.shipperId || currentOrder.shipperId;
-        if (rejectedId && !rejectedShippersRef.current.includes(rejectedId)) {
-          rejectedShippersRef.current.push(rejectedId);
+
+        // Bỏ qua nếu gói tin Rejected này là gói trùng lặp của cùng 1 tài xế hoặc đang trong lúc chuyển đơn
+        if (isDispatchingRef.current) return;
+        if (rejectedId && lastHandledRejectedShipperRef.current === rejectedId) return;
+        if (rejectedId) {
+          lastHandledRejectedShipperRef.current = rejectedId;
+          if (!rejectedShippersRef.current.includes(rejectedId)) {
+            rejectedShippersRef.current.push(rejectedId);
+          }
         }
 
         // Tự động tìm tài xế ngẫu nhiên khác

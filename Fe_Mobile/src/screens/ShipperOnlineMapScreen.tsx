@@ -132,8 +132,15 @@ export const ShipperOnlineMapScreen: React.FC<any> = ({ route, navigation }) => 
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
+          setGpsStatus('⚠️ Chưa cấp quyền Vị trí (GPS) cho Expo Go');
+          Alert.alert(
+            'Chưa cấp quyền Vị trí',
+            'Vui lòng cấp quyền Vị trí (Precise Location) cho ứng dụng Expo Go để nhận tín hiệu di chuyển Mock GPS.'
+          );
           return;
         }
+
+        await Location.enableNetworkProviderAsync().catch(() => {});
 
         watchSubRef.current = await Location.watchPositionAsync(
           {
